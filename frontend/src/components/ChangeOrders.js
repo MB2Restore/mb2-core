@@ -23,7 +23,7 @@ const fileHref = (apiUrl, u) => (!u ? '#' : /^https?:\/\//i.test(u) ? u : `${api
 const emptyForm = () => ({
   co_date: todayET(), title: '', summary: '', scope_items: '', scheduling: '',
   lines: [{ description: '', amount: '' }, { description: '', amount: '' }],
-  overhead_on: true, overhead_pct: '10', profit_on: true, profit_pct: '10', signature_lines: true,
+  overhead_on: true, overhead_pct: '10', profit_on: true, profit_pct: '10', signature_lines: true, upfront_50: false,
 });
 const formFrom = (co) => ({
   co_date: String(co.co_date).slice(0, 10), title: co.title || '', summary: co.summary || '',
@@ -32,6 +32,7 @@ const formFrom = (co) => ({
   overhead_on: co.overhead_pct !== null, overhead_pct: co.overhead_pct !== null ? String(co.overhead_pct) : '10',
   profit_on: co.profit_pct !== null, profit_pct: co.profit_pct !== null ? String(co.profit_pct) : '10',
   signature_lines: co.signature_lines !== false,
+  upfront_50: !!co.upfront_50,
 });
 
 // ---------- Editor (new or existing). jobId fixed when opened from a job. ----------
@@ -72,6 +73,8 @@ export function ChangeOrderEditor({ apiUrl, token, jobs, jobId: fixedJobId, exis
   const overhead = form.overhead_on ? round2(subtotal * num(form.overhead_pct) / 100) : 0;
   const profit = form.profit_on ? round2(subtotal * num(form.profit_pct) / 100) : 0;
   const total = round2(subtotal + overhead + profit);
+  const upfront = round2(total / 2);
+  const balance = round2(total - upfront);
 
   // Financials preview: other change orders on the job + this one.
   const fin = (() => {
@@ -194,6 +197,20 @@ export function ChangeOrderEditor({ apiUrl, token, jobs, jobId: fixedJobId, exis
               <strong>Total cost</strong><strong className="r bs-total-v">{money(total)}</strong>
             </div>
             <div className="bs-muted">Use a negative amount for a credit. Overhead and profit are figured on the subtotal.</div>
+          </div>
+
+          <div className="bs-card co-pay">
+            <h3>Payment</h3>
+            <label className="bs-inline" style={{ fontSize: 15, fontWeight: 600 }}>
+              <input type="checkbox" checked={form.upfront_50} onChange={(e) => set('upfront_50', e.target.checked)} /> 50% due upfront
+            </label>
+            {form.upfront_50 && (total > 0 ? (
+              <div className="co-sums co-split">
+                <span>Due upfront (50%)</span><strong className="r">{money(upfront)}</strong>
+                <span>Balance due upon completion</span><span className="r">{money(balance)}</span>
+              </div>
+            ) : <div className="bs-alert bs-alert-warn">A credit can't be set to 50% due upfront.</div>)}
+            <div className="bs-muted">Unchecked = no payment terms print on the PDF.</div>
           </div>
 
           <div className="bs-card">

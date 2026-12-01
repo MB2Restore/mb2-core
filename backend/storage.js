@@ -150,16 +150,21 @@ const safeName = (name, ext) => {
 const saveDocument = async (dataUrl, filename) => {
   const parsed = parseDocumentDataUrl(dataUrl);
   if (parsed.error) return { error: parsed.error };
-  const key = `documents/${uuidv4()}_${safeName(filename, parsed.ext)}`;
+  const id = uuidv4();
+  const clean = safeName(filename, parsed.ext);
 
   if (R2_ENABLED) {
+    // The unique id is a folder, so the file itself keeps its readable name when opened or saved
+    // (e.g. documents/<id>/Change_Order_CO-1_4_Alexander_Drive.pdf).
+    const key = `documents/${id}/${clean}`;
     await s3.send(new PutObjectCommand({
-      Bucket: R2_BUCKET, Key: key, Body: parsed.buffer, ContentType: parsed.contentType
+      Bucket: R2_BUCKET, Key: key, Body: parsed.buffer, ContentType: parsed.contentType,
+      ContentDisposition: `inline; filename="${clean}"`
     }));
     return { url: `${R2_PUBLIC_URL.replace(/\/$/, '')}/${key}`, ext: parsed.ext };
   }
 
-  const flat = key.replace('documents/', '');
+  const flat = `${id}_${clean}`; // local dev only
   fs.writeFileSync(path.join(uploadsDir, flat), parsed.buffer);
   return { url: `/uploads/${flat}`, ext: parsed.ext };
 };

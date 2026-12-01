@@ -63,6 +63,8 @@ const initChangeOrderTables = async (run) => {
   `);
   await run(`CREATE INDEX IF NOT EXISTS idx_col_co ON change_order_lines (change_order_id)`);
   await run(`CREATE INDEX IF NOT EXISTS idx_co_job ON change_orders (job_id)`);
+  // "50% due upfront" checkbox (DJ, Dec 1): prints Payment Terms on the PDF. Not tracked in financials.
+  await run(`ALTER TABLE change_orders ADD COLUMN IF NOT EXISTS upfront_50 BOOLEAN NOT NULL DEFAULT FALSE`);
 };
 
 const shapeCO = (c) => c && ({
@@ -72,6 +74,11 @@ const shapeCO = (c) => c && ({
   subtotal: num(c.subtotal), overhead_amount: num(c.overhead_amount), profit_amount: num(c.profit_amount), total: num(c.total),
 });
 const shapeLine = (l) => ({ ...l, amount: num(l.amount) });
+// 50% upfront split; the balance takes any odd cent so the two always add up to the total.
+const upfrontSplit = (total) => {
+  const upfront = round2(Number(total) / 2);
+  return { upfront, balance: round2(Number(total) - upfront) };
+};
 
 // ---------- Math (server is the source of truth) ----------
 const pctOrNull = (on, v) => {
@@ -97,7 +104,9 @@ const computeCO = (b) => {
   const overhead_amount = overhead_pct === null ? 0 : round2(subtotal * overhead_pct / 100);
   const profit_amount = profit_pct === null ? 0 : round2(subtotal * profit_pct / 100);
   const total = round2(subtotal + overhead_amount + profit_amount);
-  return { lines, overhead_pct, profit_pct, subtotal, overhead_amount, profit_amount, total };
+  const upfront_50 = !!b.upfront_50;
+  if (upfront_50 && total <= 0) throw fail(400, "A credit can't be set to 50% due upfront. Uncheck it or adjust the amounts.");
+  return { lines, overhead_pct, profit_pct, subtotal, overhead_amount, profit_amount, total, upfront_50 };
 };
 
 // Pull the text fields out of a request body (shared by save and preview).
@@ -227,6 +236,18 @@ async function buildChangeOrderPdf(co, lines) {
   y -= 6;
   text('Total cost', M + 8, y, bold, 11.5); right(money(co.total), amtX, y, bold, 11.5);
   y -= 26;
+
+  if (co.upfront_50) {
+    const { upfront, balance } = upfrontSplit(co.total);
+    heading('Payment Terms');
+    ensure(40);
+    page.drawRectangle({ x: M, y: y - 22, width: amtX - M + 8, height: 38, color: rgb(0.955, 0.957, 0.97) });
+    page.drawRectangle({ x: M, y: y - 22, width: 3, height: 38, color: rgb(0.949, 0.396, 0.133) });
+    text('50% due upfront', M + 12, y, bold); right(money(upfront), amtX, y, bold);
+    y -= 15;
+    text('Balance due upon completion', M + 12, y); right(money(balance), amtX, y);
+    y -= 30;
+  }
 
   if (co.signature_lines) {
     ensure(110);
@@ -361,19 +382,19 @@ const registerChangeOrderRoutes = (app, { all, get, run, h, requireAuth, require
 
       const vals = [fields.co_date, fields.title, fields.summary || null, fields.scope_items || null, fields.scheduling || null,
         fields.client_name, fields.property_address, calc.overhead_pct, calc.profit_pct, calc.subtotal, calc.overhead_amount,
-        calc.profit_amount, calc.total, fields.signature_lines, saved.url, by];
+        calc.profit_amount, calc.total, fields.signature_lines, saved.url, by, calc.upfront_50];
       if (!existing) {
         await q(
           `INSERT INTO change_orders (co_date, title, summary, scope_items, scheduling, client_name, property_address,
              overhead_pct, profit_pct, subtotal, overhead_amount, profit_amount, total, signature_lines, pdf_url, created_by,
-             updated_by, id, job_id, number)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16,$17,$18,$19)`,
+             upfront_50, updated_by, id, job_id, number)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$16,$18,$19,$20)`,
           [...vals, id, jobId, number]);
       } else {
         await q(
           `UPDATE change_orders SET co_date=$1, title=$2, summary=$3, scope_items=$4, scheduling=$5, client_name=$6,
              property_address=$7, overhead_pct=$8, profit_pct=$9, subtotal=$10, overhead_amount=$11, profit_amount=$12,
-             total=$13, signature_lines=$14, pdf_url=$15, updated_by=$16, updated_date=CURRENT_TIMESTAMP WHERE id=$17`,
+             total=$13, signature_lines=$14, pdf_url=$15, updated_by=$16, upfront_50=$17, updated_date=CURRENT_TIMESTAMP WHERE id=$18`,
           [...vals, id]);
         await q('DELETE FROM change_order_lines WHERE change_order_id = $1', [id]);
         if (existing.document_id) await q('DELETE FROM documents WHERE id = $1', [existing.document_id]);
