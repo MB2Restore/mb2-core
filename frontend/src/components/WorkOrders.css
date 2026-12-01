@@ -68,6 +68,12 @@
 .jd-tabs .subtab { white-space: nowrap; }
 
 @media (max-width: 768px) {
+  /* Phone: Job Detail tabs become a grid of buttons so every tab is visible (DJ, Dec 1) */
+  .jd-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; border-bottom: 0; overflow: visible; }
+  .jd-tabs .subtab { border: 1px solid #dcdde3; border-radius: 8px; margin: 0; padding: 8px 4px; min-height: 42px;
+    white-space: normal; font-size: 13px; line-height: 1.2; background: #fff; text-align: center; }
+  .jd-tabs .subtab.on { background: #1a1a2e; border-color: #1a1a2e; color: #fff; }
+  .jd-tabs .subtab:disabled { opacity: .5; }
   .co-layout { grid-template-columns: 1fr; }
   .co-fin { position: static; }
   .co-sums { grid-template-columns: 1fr 110px; }
