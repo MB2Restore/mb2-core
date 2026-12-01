@@ -3,11 +3,12 @@ import './TimeTracking.css';
 import WeeklyTimesheet from './WeeklyTimesheet';
 import TimesheetExport from './TimesheetExport';
 
-function TimeTracking({ jobs, apiUrl, currentUser, token }) {
-  const [selectedJobId, setSelectedJobId] = useState('');
+function TimeTracking({ jobs, apiUrl, currentUser, token, initialJobId }) {
+  // initialJobId: set when coming from My Day → Mark done → "Log your time".
+  const [selectedJobId, setSelectedJobId] = useState(initialJobId || '');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(!!initialJobId);
   const [timesheetRefresh, setTimesheetRefresh] = useState(0);
   const [addAsNote, setAddAsNote] = useState(false);
   const [activeUsers, setActiveUsers] = useState([]);

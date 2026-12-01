@@ -21,7 +21,7 @@ function UserManagement({ apiUrl, token, currentUser }) {
   const [showForm, setShowForm] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
 
-  const emptyForm = { name: '', email: '', phone: '', password: '', role: 'field' };
+  const emptyForm = { name: '', email: '', phone: '', password: '', role: 'field', sms_opt_in: false };
   const [formData, setFormData] = useState(emptyForm);
 
   const authHeaders = {
@@ -110,7 +110,8 @@ function UserManagement({ apiUrl, token, currentUser }) {
       email: user.email,
       phone: user.phone || '',
       password: '',
-      role: user.role
+      role: user.role,
+      sms_opt_in: !!user.sms_opt_in
     });
     setShowForm(true);
     setError('');
@@ -131,7 +132,8 @@ function UserManagement({ apiUrl, token, currentUser }) {
           name: formData.name,
           email: formData.email,
           phone: formData.phone,
-          role: formData.role
+          role: formData.role,
+          sms_opt_in: !!formData.sms_opt_in
         };
         if (formData.password) payload.password = formData.password;
         res = await fetch(`${apiUrl}/api/users/${editingUser.id}`, {
@@ -271,7 +273,7 @@ function UserManagement({ apiUrl, token, currentUser }) {
             </div>
 
             <div className="form-group">
-              <label>Phone (optional)</label>
+              <label>Mobile phone (needed for work-order texts)</label>
               <input
                 type="text"
                 name="phone"
@@ -279,6 +281,18 @@ function UserManagement({ apiUrl, token, currentUser }) {
                 onChange={handleChange}
                 placeholder="(555) 123-4567"
               />
+            </div>
+
+            <div className="form-group">
+              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontWeight: 400 }}>
+                <input
+                  type="checkbox"
+                  checked={!!formData.sms_opt_in}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, sms_opt_in: e.target.checked }))}
+                  style={{ width: 18, height: 18, marginTop: 2 }}
+                />
+                <span><strong>Text work orders to this person.</strong> Only check this after they've agreed to get work-order texts at the mobile number above (they can reply STOP at any time).</span>
+              </label>
             </div>
 
             <div className="form-group">
@@ -339,7 +353,7 @@ function UserManagement({ apiUrl, token, currentUser }) {
                     {user.id === currentUser.id && <span className="you-tag">You</span>}
                     {!user.active && <span className="inactive-tag">Inactive</span>}
                   </div>
-                  <div className="user-email">{user.email}</div>
+                  <div className="user-email">{user.email}{user.phone ? ` · ${user.phone}` : ''}{user.sms_opt_in ? ' · 📱 texts on' : ''}</div>
                 </div>
                 <div className={`role-badge role-${user.role}`}>
                   {ROLE_LABELS[user.role] || user.role}

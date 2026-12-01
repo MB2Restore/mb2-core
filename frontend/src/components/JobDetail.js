@@ -1,8 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import './JobDetail.css';
+import './WorkOrders.css';
 import TradeBudget from './TradeBudget';
+import { JobWorkOrders } from './WorkOrders';
+import { JobChangeOrders, JobBillingStatementSummary } from './ChangeOrders';
 
-function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
+function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted, jobs, onLogTime, onOpenBilling, initialTab }) {
   // Field staff get a limited, view-only job view (no financials/time/receipts/notes, no editing)
   const isFieldView = currentUser?.role === 'field';
   const canManageDocs = currentUser?.role === 'admin' || currentUser?.role === 'office';
@@ -30,6 +33,17 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loadingNotes, setLoadingNotes] = useState(false);
+
+  // Tabs (UI_Roadmap.md). Field staff: Overview · Notes · Work Orders (view-only).
+  const TABS = isFieldView
+    ? [['overview', 'Overview'], ['notes', 'Notes'], ['workorders', 'Work Orders']]
+    : [['overview', 'Overview'], ['notes', 'Notes'], ['workorders', 'Work Orders'], ['budget', 'Budget'],
+       ['billing', 'Billing'], ['time', 'Time & Expenses'], ['documents', 'Documents']];
+  const [tab, setTab] = useState(initialTab && TABS.some(([k]) => k === initialTab) ? initialTab : 'overview');
+  // Change Orders total (read-only financials line) — kept in sync by the Billing tab.
+  const onChangeOrderTotal = useCallback((t) => {
+    setJobData(prev => ({ ...prev, change_order_amount: t }));
+  }, []);
 
   // Dates arrive from the DB as full ISO timestamps (e.g. "2026-03-14T00:00:00.000Z").
   // <input type="date"> only accepts "YYYY-MM-DD" — anything else renders blank, which
@@ -246,10 +260,12 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
       if (!customerResponse.ok) throw new Error('Failed to update customer');
 
       // Calculate project amount from breakdown
+      // (the server recalculates Project Amount = Mitigation + Repair + Other + Change Orders)
       const breakdownTotal =
         (parseFloat(editForm.mitigation_amount) || 0) +
         (parseFloat(editForm.repair_amount) || 0) +
-        (parseFloat(editForm.other_amount) || 0);
+        (parseFloat(editForm.other_amount) || 0) +
+        (parseFloat(jobData.change_order_amount) || 0);
 
       // Update job info
       const jobResponse = await fetch(`${apiUrl}/api/jobs/${job.id}`, {
@@ -413,10 +429,12 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
     URL.revokeObjectURL(url);
   };
 
+  const changeOrderTotal = parseFloat(jobData.change_order_amount) || 0;
   const breakdownTotal =
     (parseFloat(editForm.mitigation_amount) || 0) +
     (parseFloat(editForm.repair_amount) || 0) +
-    (parseFloat(editForm.other_amount) || 0);
+    (parseFloat(editForm.other_amount) || 0) +
+    changeOrderTotal;
 
   // Type-to-confirm: the typed text must match the job name before delete is allowed.
   const deleteLabel = jobData.nickname || jobData.address || '';
@@ -447,7 +465,7 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
 
   return (
     <div className="job-detail-container">
-      <button className="back-btn" onClick={onBack}>← Back to Jobs</button>
+      <button className="back-btn" onClick={onBack}>← Back</button>
 
       {error && <div className="error-message">{error}</div>}
       {message && <div className="success-message">{message}</div>}
@@ -462,7 +480,7 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
           {!isFieldView && (
             <button
               className="edit-btn"
-              onClick={() => setIsEditing(!isEditing)}
+              onClick={() => { setIsEditing(!isEditing); setTab('overview'); }}
             >
               {isEditing ? 'Cancel' : 'Edit'}
             </button>
@@ -521,7 +539,28 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
         </div>
       )}
 
+      <div className="subtabs jd-tabs" role="tablist">
+        {TABS.map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={tab === k} className={`subtab ${tab === k ? 'on' : ''}`}
+            onClick={() => { if (isEditing && k !== 'overview') return; setTab(k); }} disabled={isEditing && k !== 'overview'}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'workorders' && (
+        <JobWorkOrders job={jobData} jobs={jobs} apiUrl={apiUrl} token={token} currentUser={currentUser} onLogTime={onLogTime} />
+      )}
+
+      {tab === 'billing' && canManageDocs && (
+        <div className="bs-stack" style={{ gap: 16 }}>
+          <JobChangeOrders job={jobData} jobs={jobs} apiUrl={apiUrl} token={token} onTotalChanged={onChangeOrderTotal} />
+          <JobBillingStatementSummary job={jobData} apiUrl={apiUrl} token={token} onOpenBilling={onOpenBilling} />
+        </div>
+      )}
+
       {/* Main Content Grid */}
+      {tab === 'overview' && (
       <div className="detail-grid">
         {/* Left Column: Job Details */}
         <div className="detail-section">
@@ -760,7 +799,10 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
         </div>
       </div>
 
+      )}
+
       {/* Project Notes Section — visible to everyone who can see the job */}
+      {tab === 'notes' && (
       <div className="detail-section">
         <h3>Project Notes</h3>
         <div className="form-group">
@@ -803,6 +845,9 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
         )}
       </div>
 
+      )}
+
+      {tab === 'overview' && (<>
       {/* Dates Section */}
       {isEditing || jobData.date_received || editForm.start_date || editForm.date_completed || editForm.date_invoiced ? (
         <div className="detail-section">
@@ -881,7 +926,7 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
       ) : null}
 
       {/* Financial Section */}
-      {!isFieldView && (isEditing || editForm.mitigation_amount || editForm.repair_amount || editForm.other_amount) ? (
+      {!isFieldView && (isEditing || editForm.mitigation_amount || editForm.repair_amount || editForm.other_amount || changeOrderTotal) ? (
         <div className="detail-section">
           <h3>Project Financials</h3>
           <div className="info-display">
@@ -920,6 +965,10 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
                     step="0.01"
                   />
                 </div>
+                <div className="info-row">
+                  <label>Change Orders (from the Billing tab)</label>
+                  <span>{formatCurrency(changeOrderTotal)}</span>
+                </div>
                 <div className="info-row" style={{ marginTop: '15px', fontWeight: 'bold', fontSize: '16px', borderTop: '2px solid #ddd', paddingTop: '15px' }}>
                   <label>Project Total (Auto-Calculated)</label>
                   <span>{formatCurrency(breakdownTotal)}</span>
@@ -942,6 +991,10 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
                   <label>Other</label>
                   <span>{formatCurrency(editForm.other_amount)}</span>
                 </div>
+                <div className="info-row" style={{ paddingLeft: '20px' }}>
+                  <label>Change Orders</label>
+                  <span>{formatCurrency(changeOrderTotal)}</span>
+                </div>
                 <div className="info-row" style={{ paddingLeft: '20px', fontWeight: 'bold', fontSize: '16px', borderTop: '2px solid #ddd', paddingTop: '15px', marginTop: '10px' }}>
                   <label>Project Total</label>
                   <span>{formatCurrency(breakdownTotal)}</span>
@@ -951,19 +1004,6 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
           </div>
         </div>
       ) : null}
-
-      {/* Trade Budget (Office/Admin only) — right after Project Financials */}
-      {canManageDocs && (
-        <TradeBudget
-          job={jobData}
-          apiUrl={apiUrl}
-          token={token}
-          onRepairAmountChanged={(repair) => {
-            setEditForm(prev => ({ ...prev, repair_amount: repair ?? '' }));
-            setJobData(prev => ({ ...prev, repair_amount: repair }));
-          }}
-        />
-      )}
 
       {/* Insurance Notes Section */}
       {!isFieldView && (isEditing || editForm.insurance_notes) ? (
@@ -996,8 +1036,26 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
         </div>
       )}
 
+      </>)}
+
+      {/* Trade Budget (Office/Admin only) — right after Project Financials */}
+      {canManageDocs && tab === 'budget' && (
+        <TradeBudget
+          job={jobData}
+          apiUrl={apiUrl}
+          token={token}
+          onRepairAmountChanged={(repair) => {
+            setEditForm(prev => ({ ...prev, repair_amount: repair ?? '' }));
+            setJobData(prev => ({ ...prev, repair_amount: repair }));
+          }}
+        />
+      )}
+
       {/* Time Tracking Summary */}
-      {!isFieldView && timeEntries.length > 0 && (
+      {tab === 'time' && !isFieldView && timeEntries.length === 0 && receipts.length === 0 && (
+        <div className="detail-section"><p style={{ color: '#666', margin: 0 }}>No time or receipts logged to this job yet.</p></div>
+      )}
+      {tab === 'time' && !isFieldView && timeEntries.length > 0 && (
         <div className="detail-section">
           <h3>Time Tracking</h3>
           <div className="time-summary-row">
@@ -1039,7 +1097,7 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
       )}
 
       {/* Expenses Summary */}
-      {!isFieldView && receipts.length > 0 && (
+      {tab === 'time' && !isFieldView && receipts.length > 0 && (
         <div className="detail-section">
           <h3>Expenses</h3>
           <div className="time-summary-row">
@@ -1085,7 +1143,7 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted }) {
       )}
 
       {/* Documents Section — estimates, approvals, authorizations, etc. (office/admin) */}
-      {canManageDocs && (
+      {canManageDocs && tab === 'documents' && (
       <div className="detail-section">
         <h3>Documents</h3>
 

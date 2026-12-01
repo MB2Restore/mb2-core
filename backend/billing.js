@@ -474,7 +474,7 @@ const registerBillingRoutes = (app, { all, get, run, h, requireAuth, requireAdmi
       // Billing details live on the job; the statement total sets Mitigation (Project Total recalculated).
       await client.query(
         `UPDATE jobs SET billing_customer_name = $1, billing_address = $2, mitigation_amount = $3,
-                project_amount = $3 + COALESCE(repair_amount, 0) + COALESCE(other_amount, 0),
+                project_amount = $3 + COALESCE(repair_amount, 0) + COALESCE(other_amount, 0) + COALESCE(change_order_amount, 0),
                 updated_date = CURRENT_TIMESTAMP WHERE id = $4`,
         [st.bill_to_name, st.bill_to_address || null, total, jobId]);
       await client.query('COMMIT');
@@ -553,4 +553,4 @@ const deleteBillingForJob = async (all, run, jobId) => {
   return rows.map((r) => r.pdf_url).filter(Boolean);
 };
 
-module.exports = { initBillingTables, registerBillingRoutes, deleteBillingForJob, buildStatementPdf, buildLines };
+module.exports = { initBillingTables, registerBillingRoutes, deleteBillingForJob, buildStatementPdf, buildLines, pdfSafe, money, longDate, LOGO_PATH };

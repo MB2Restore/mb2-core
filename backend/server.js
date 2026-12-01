@@ -11,6 +11,9 @@ const jwt = require('jsonwebtoken');
 const { pool, all, get, run } = require('./db');
 const { initBudgetTables, registerBudgetRoutes, deleteBudgetsForJob } = require('./budgets');
 const { initBillingTables, registerBillingRoutes, deleteBillingForJob } = require('./billing');
+const { initChangeOrderTables, registerChangeOrderRoutes, deleteChangeOrdersForJob } = require('./changeOrders');
+const { initWorkOrderTables, registerWorkOrderRoutes, deleteWorkOrdersForJob } = require('./workOrders');
+const { initSmsTables } = require('./sms');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -174,6 +177,13 @@ const initializeDatabase = async () => {
   // Billing statements (direct-bill work) — see billing.js
   await initBillingTables(run, get);
 
+  // Change orders (documentation PDFs; 4th financials section) — see changeOrders.js
+  await initChangeOrderTables(run);
+
+  // Work orders + text messages — see workOrders.js / sms.js
+  await initSmsTables(run);
+  await initWorkOrderTables(run);
+
   // Seed default admin if no users exist
   const row = await get('SELECT COUNT(*)::int AS count FROM users');
   if (row && row.count === 0) {
@@ -313,6 +323,16 @@ app.put('/api/jobs/:id', h(async (req, res) => {
 
   values.push(req.params.id);
   await run(`UPDATE jobs SET ${updates.join(', ')} WHERE id = $${i}`, values);
+  // Project Amount = Mitigation + Repair + Other + Change Orders, always figured here so the
+  // Change Orders total (not editable) can't be dropped by an older screen.
+  if (['mitigation_amount', 'repair_amount', 'other_amount', 'project_amount'].some((f) => b[f] !== undefined)) {
+    await run(
+      `UPDATE jobs SET project_amount = CASE
+         WHEN COALESCE(mitigation_amount,0) + COALESCE(repair_amount,0) + COALESCE(other_amount,0) + COALESCE(change_order_amount,0) <> 0
+         THEN COALESCE(mitigation_amount,0) + COALESCE(repair_amount,0) + COALESCE(other_amount,0) + COALESCE(change_order_amount,0)
+         ELSE project_amount END
+       WHERE id = $1`, [req.params.id]);
+  }
   res.json({ success: true });
 }));
 
@@ -602,13 +622,19 @@ registerBudgetRoutes(app, { all, get, run, h, requireAuth, requireOfficeOrAdmin 
 // ===== BILLING STATEMENT ENDPOINTS (billing.js) =====
 registerBillingRoutes(app, { all, get, run, h, requireAuth, requireAdmin, requireOfficeOrAdmin });
 
+// ===== CHANGE ORDER ENDPOINTS (changeOrders.js) =====
+registerChangeOrderRoutes(app, { all, get, run, h, requireAuth, requireOfficeOrAdmin });
+
+// ===== WORK ORDER + TEXTING ENDPOINTS (workOrders.js, sms.js) =====
+const workOrderJobs = registerWorkOrderRoutes(app, { all, get, run, h, requireAuth, requireOfficeOrAdmin });
+
 // ===== JOBS EXPORT (admin) — full list with per-job cost aggregates for analysis =====
 app.get('/api/jobs-export', requireAuth, requireAdmin, h(async (req, res) => {
   const rows = await all(`
     SELECT
       j.nickname, j.type, j.lead_source, j.status,
       j.date_received, j.date_completed,
-      j.amount, j.project_amount, j.mitigation_amount, j.repair_amount, j.other_amount,
+      j.amount, j.project_amount, j.mitigation_amount, j.repair_amount, j.other_amount, j.change_order_amount,
       c.name AS customer_name,
       COALESCE((SELECT SUM(te.duration_minutes) FROM time_entries te WHERE te.job_id = j.id), 0) AS total_minutes,
       COALESCE((SELECT SUM(r.amount) FROM receipts r WHERE r.job_id = j.id), 0) AS total_receipts,
@@ -687,6 +713,15 @@ app.delete('/api/jobs/:id', requireAuth, h(async (req, res) => {
   // Billing statements + their PDFs
   const statementFiles = await deleteBillingForJob(all, run, jobId);
   for (const url of statementFiles) {
+    try { await deletePhoto(url); } catch (e) { /* ignore */ }
+  }
+
+  // Work orders
+  await deleteWorkOrdersForJob(run, jobId);
+
+  // Change order PDFs + rows
+  const coFiles = await deleteChangeOrdersForJob(all, run, jobId);
+  for (const url of coFiles) {
     try { await deletePhoto(url); } catch (e) { /* ignore */ }
   }
 
@@ -769,7 +804,7 @@ app.get('/api/users/all', requireAuth, h(async (req, res) => {
 }));
 
 app.post('/api/users', requireAuth, requireAdmin, h(async (req, res) => {
-  const { name, email, phone, password, role } = req.body;
+  const { name, email, phone, password, role, sms_opt_in } = req.body;
   if (!name || !email || !password) {
     return res.status(400).json({ error: 'Name, email, and password are required' });
   }
@@ -778,19 +813,19 @@ app.post('/api/users', requireAuth, requireAdmin, h(async (req, res) => {
   const userId = uuidv4();
   try {
     await run(
-      `INSERT INTO users (id, name, email, phone, password, role, active)
-       VALUES ($1, $2, $3, $4, $5, $6, TRUE)`,
-      [userId, name, email, phone || null, hashPassword(password), userRole]
+      `INSERT INTO users (id, name, email, phone, password, role, active, sms_opt_in)
+       VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7)`,
+      [userId, name, email, phone || null, hashPassword(password), userRole, !!sms_opt_in]
     );
   } catch (err) {
     if (isUniqueViolation(err)) return res.status(400).json({ error: 'A user with that email already exists' });
     throw err;
   }
-  res.json(safeUser({ id: userId, name, email, phone, role: userRole, active: true }));
+  res.json(safeUser({ id: userId, name, email, phone, role: userRole, active: true, sms_opt_in: !!sms_opt_in }));
 }));
 
 app.put('/api/users/:id', requireAuth, requireAdmin, h(async (req, res) => {
-  const { name, email, phone, role, active, password } = req.body;
+  const { name, email, phone, role, active, password, sms_opt_in } = req.body;
   const updates = [];
   const values = [];
   let i = 1;
@@ -805,6 +840,7 @@ app.put('/api/users/:id', requireAuth, requireAdmin, h(async (req, res) => {
     updates.push(`role = $${i++}`); values.push(role);
   }
   if (active !== undefined) { updates.push(`active = $${i++}`); values.push(!!active); }
+  if (sms_opt_in !== undefined) { updates.push(`sms_opt_in = $${i++}`); values.push(!!sms_opt_in); }
   if (password !== undefined && password !== '') { updates.push(`password = $${i++}`); values.push(hashPassword(password)); }
 
   if (updates.length === 0) return res.json({ success: true });
@@ -1008,6 +1044,10 @@ function scheduleWeeklyEmails() {
   cron.schedule('0 8 * * 1', safe('hours-by-employee', () => sendHoursByEmployee()), { timezone: TZ });
 
   console.log('[cron] Weekly email schedule armed (Sun 7am + Mon 8am ET).');
+
+  // Every day (incl. Sunday) 5:00 PM ET: one text per person with tomorrow's work orders.
+  cron.schedule('0 17 * * *', safe('work-order-texts', () => workOrderJobs.runEveningTexts(workOrderJobs.tomorrowET())), { timezone: TZ });
+  console.log('[cron] Work order texts armed (daily 5pm ET).');
 }
 
 // Start server after the schema is ready

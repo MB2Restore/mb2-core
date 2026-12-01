@@ -274,7 +274,7 @@ const registerBudgetRoutes = (app, { all, get, h, requireAuth, requireOfficeOrAd
       // Repair Amount = Xactimate repair total incl. O&P; Project Total = Mitigation + Repair + Other.
       await client.query(
         `UPDATE jobs SET repair_amount = $1,
-                project_amount = COALESCE(mitigation_amount, 0) + $1 + COALESCE(other_amount, 0),
+                project_amount = COALESCE(mitigation_amount, 0) + $1 + COALESCE(other_amount, 0) + COALESCE(change_order_amount, 0),
                 updated_date = CURRENT_TIMESTAMP
           WHERE id = $2`,
         [r.repair_amount_after, req.params.jobId]
