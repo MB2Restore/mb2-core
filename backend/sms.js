@@ -113,8 +113,9 @@ const eveningText = (orders, workDate) => {
   return `MB2 Restore: You have ${n} work order${n === 1 ? '' : 's'} tomorrow (${dayLabel(workDate)}). ` +
     `First: ${firstStop(orders[0])}. Open My Day: ${myDayLink()}${STOP}`;
 };
-const immediateText = (wo, { updated, today }) =>
-  `MB2 Restore: ${updated ? 'Updated' : 'New'} work order for ${today ? 'today' : 'tomorrow'} (${dayLabel(wo.work_date)}): ` +
+// when: 'today' | 'tomorrow' | null (another day → just the date)
+const immediateText = (wo, { updated, when }) =>
+  `MB2 Restore: ${updated ? 'Updated' : 'New'} work order for ${when ? `${when} (${dayLabel(wo.work_date)})` : dayLabel(wo.work_date)}: ` +
   `${firstStop(wo)}. Open My Day: ${myDayLink()}${STOP}`;
 
 module.exports = { initSmsTables, sendSms, toE164, eveningText, immediateText, env, myDayLink, dayLabel, timeLabel };

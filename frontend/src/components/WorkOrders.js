@@ -93,16 +93,18 @@ export function WorkOrderEditor({ apiUrl, token, jobs, jobId, existing, cloneFro
   const shownUsers = users.filter((u) => !q || u.name.toLowerCase().includes(q) || form.crew.includes(u.id));
 
   const today = todayET();
-  const textHint = form.work_date === today ? 'Saving texts the crew right away (work order for today).'
+  const textHint = !form.job_id ? 'Pick a job at the top to save.'
+    : form.work_date === today ? 'Work order for today: either button texts the crew right away.'
     : form.work_date === addDays(today, 1) ? 'The crew gets it in the 5:00 PM text tonight (or right away if that text already went out).'
-      : form.work_date > today ? `The crew gets it in the 5:00 PM text the evening before (${dayLabel(addDays(form.work_date, -1))}).`
+      : form.work_date > today ? `"Save & schedule text" = the 5:00 PM text the evening before (${dayLabel(addDays(form.work_date, -1))}). "Save & Send Now" = text the crew now.`
         : 'This date is in the past, so no text goes out.';
 
-  const save = async (moveJobStatus) => {
+  // sendNow = "Save & Send Now": text the crew right away instead of waiting for the 5 PM text.
+  const save = async (moveJobStatus, sendNow = false) => {
     if (busy) return;
     setBusy(true); setError('');
     try {
-      const payload = { ...form, notify };
+      const payload = { ...form, notify, send_now: sendNow };
       if (moveJobStatus !== undefined) payload.move_job_status = moveJobStatus;
       const res = await fetch(`${apiUrl}/api/work-orders${existing ? `/${existing.id}` : ''}`, {
         method: existing ? 'PUT' : 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
@@ -110,7 +112,7 @@ export function WorkOrderEditor({ apiUrl, token, jobs, jobId, existing, cloneFro
       const d = await res.json().catch(() => ({}));
       if (res.status === 409 && d.needs_status_choice) {
         setBusy(false);
-        return save(window.confirm(`${d.error}\n\nOK = change the job to In Process\nCancel = leave it as "${d.job_status}"`));
+        return save(window.confirm(`${d.error}\n\nOK = change the job to In Process\nCancel = leave it as "${d.job_status}"`), sendNow);
       }
       if (!res.ok) throw new Error(d.error || 'Could not save the work order');
       onSaved(d);
@@ -186,7 +188,9 @@ export function WorkOrderEditor({ apiUrl, token, jobs, jobId, existing, cloneFro
       <div className="bs-actions">
         <span className="bs-muted" style={{ flex: 1, minWidth: 220 }}>{textHint}</span>
         {existing && <label className="bs-inline"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Text the crew about this change</label>}
-        <button className="bs-btn bs-btn-primary" onClick={() => save()} disabled={busy || !form.job_id}>{busy ? 'Saving…' : existing ? 'Save changes' : 'Save & schedule text'}</button>
+        <button className="bs-btn" onClick={() => save()} disabled={busy || !form.job_id}>{busy ? 'Saving…' : existing ? 'Save changes' : 'Save & schedule text'}</button>
+        <button className="bs-btn bs-btn-primary" onClick={() => save(undefined, true)} disabled={busy || !form.job_id || form.work_date < today}
+          title={form.work_date < today ? 'The date is in the past' : 'Save and text the crew right now'}>{busy ? 'Saving…' : 'Save & Send Now'}</button>
       </div>
     </div>
   );
@@ -324,6 +328,7 @@ function useWorkOrderScreens(apiUrl, token) {
     if (d.job_status_changed_to) parts.push(`Job moved to ${d.job_status_changed_to}.`);
     if (t.texted) parts.push(`Texted ${t.texted} crew member${t.texted === 1 ? '' : 's'}.`);
     else if (t.reason === 'will go out with the 5 PM text') parts.push('The crew gets it in the 5:00 PM text.');
+    else if (d.status === 'open' && t.texted === 0 && !t.reason) parts.push('No texts went out (check that the crew have a mobile number and "Text work orders" on).');
     flash(parts.join(' '));
   };
   return { auth, screen, setScreen, message, flash, openById, savedMsg };

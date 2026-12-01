@@ -109,13 +109,18 @@ const registerWorkOrderRoutes = (app, { all, get, run, h, requireAuth, requireOf
   };
 
   // ---------- Texting ----------
-  // Text the crew of one work order now (new or changed, for today — or tomorrow after the 5 PM text).
-  const textCrewNow = async (wo, updated) => {
+  // Text the crew of one work order now. Automatic for today (or tomorrow after the 5 PM text);
+  // sendNow = the office pressed "Save & text crew now" (any upcoming date).
+  const textCrewNow = async (wo, updated, sendNow = false) => {
     const today = todayET();
     const isToday = wo.work_date === today;
     const isTomorrow = wo.work_date === addDays(today, 1);
-    if (wo.status !== 'open' || (!isToday && !isTomorrow)) return { texted: 0, reason: 'not today or tomorrow' };
-    if (isTomorrow) {
+    if (wo.status !== 'open') return { texted: 0, reason: 'closed' };
+    if (sendNow) {
+      if (wo.work_date < today) return { texted: 0, reason: 'date is in the past' };
+    } else if (!isToday && !isTomorrow) {
+      return { texted: 0, reason: 'will go out with the 5 PM text' };
+    } else if (isTomorrow) {
       const ran = await get('SELECT work_date FROM sms_evening_runs WHERE work_date = $1', [wo.work_date]);
       if (!ran) return { texted: 0, reason: 'will go out with the 5 PM text' };
     }
@@ -123,7 +128,8 @@ const registerWorkOrderRoutes = (app, { all, get, run, h, requireAuth, requireOf
     for (const c of wo.crew) {
       const user = await get('SELECT id, name, phone, sms_opt_in, active FROM users WHERE id = $1', [c.user_id]);
       if (!user || !user.active || !user.sms_opt_in) continue;
-      const r = await sms.sendSms(run, { user, kind: 'immediate', workDate: wo.work_date, body: sms.immediateText(wo, { updated, today: isToday }) });
+      const when = isToday ? 'today' : isTomorrow ? 'tomorrow' : null;
+      const r = await sms.sendSms(run, { user, kind: 'immediate', workDate: wo.work_date, body: sms.immediateText(wo, { updated, when }) });
       if (r.ok) { texted++; await run('UPDATE work_order_crew SET texted_at = CURRENT_TIMESTAMP WHERE work_order_id = $1 AND user_id = $2', [wo.id, user.id]); }
     }
     return { texted };
@@ -142,6 +148,11 @@ const registerWorkOrderRoutes = (app, { all, get, run, h, requireAuth, requireOf
     }
     let texts = 0; const results = [];
     for (const [userId, orders] of byUser) {
+      // Already texted about every one of these (e.g. "Save & text crew now") → no second text.
+      if (orders.every((wo) => wo.crew.find((c) => c.user_id === userId && c.texted_at))) {
+        results.push({ name: (orders[0].crew.find((c) => c.user_id === userId) || {}).name, status: 'already texted' });
+        continue;
+      }
       const user = await get('SELECT id, name, phone, sms_opt_in, active FROM users WHERE id = $1', [userId]);
       if (!user || !user.active || !user.sms_opt_in) { results.push({ name: user && user.name, status: 'not opted in' }); continue; }
       orders.sort((a, b) => String(a.start_time || '99').localeCompare(String(b.start_time || '99')));
@@ -286,9 +297,9 @@ const registerWorkOrderRoutes = (app, { all, get, run, h, requireAuth, requireOf
       await q('COMMIT');
 
       const wo = await loadWO(id);
-      let text = { texted: 0 };
-      if (b.notify !== false) {
-        try { text = await textCrewNow(wo, !!existing); } catch (e) { text = { texted: 0, error: e.message }; }
+      let text = { texted: 0, reason: 'not requested' };
+      if (b.notify !== false || b.send_now) {
+        try { text = await textCrewNow(wo, !!existing, !!b.send_now); } catch (e) { text = { texted: 0, error: e.message }; }
       }
       res.json({ ...wo, job_status_changed_to: newJobStatus, text });
     } catch (err) {
