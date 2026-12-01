@@ -1039,6 +1039,22 @@ function JobDetail({ job, apiUrl, onBack, currentUser, token, onDeleted, jobs, o
       </>)}
 
       {/* Trade Budget (Office/Admin only) — right after Project Financials */}
+      {/* Budget tab: Project Financials summary (read-only) above the Trade Budget (DJ, Dec 1) */}
+      {canManageDocs && tab === 'budget' && (
+        <div className="detail-section jd-fin-summary">
+          <div className="jd-fin-head">
+            <h3>Project Financials</h3>
+            <button type="button" className="jd-toggle-btn" onClick={() => { setTab('overview'); setIsEditing(true); }}>Edit amounts on Overview</button>
+          </div>
+          <div className="tb-cards jd-fin-cards">
+            <div className="tb-card"><div className="tb-card-k">Mitigation</div><div className="tb-card-v">{formatCurrency(editForm.mitigation_amount)}</div></div>
+            <div className="tb-card"><div className="tb-card-k">Repair</div><div className="tb-card-v">{formatCurrency(editForm.repair_amount)}</div></div>
+            <div className="tb-card"><div className="tb-card-k">Other</div><div className="tb-card-v">{formatCurrency(editForm.other_amount)}</div></div>
+            <div className="tb-card"><div className="tb-card-k">Change Orders</div><div className="tb-card-v">{formatCurrency(changeOrderTotal)}</div></div>
+            <div className="tb-card tb-card-bid"><div className="tb-card-k">Project Total</div><div className="tb-card-v">{formatCurrency(breakdownTotal)}</div></div>
+          </div>
+        </div>
+      )}
       {canManageDocs && tab === 'budget' && (
         <TradeBudget
           job={jobData}

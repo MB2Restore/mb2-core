@@ -282,17 +282,18 @@ export function JobChangeOrders({ job, apiUrl, token, jobs, onTotalChanged }) {
       {list.length === 0 ? <div className="bs-muted">No change orders on this job yet.</div> : (
         <div className="bs-table-wrap">
           <table className="bs-table">
-            <thead><tr><th>#</th><th>Date</th><th>Title</th><th className="r">Amount</th><th>PDF</th></tr></thead>
+            <thead><tr><th>#</th><th>Date</th><th>Title</th><th>Created by</th><th className="r">Amount</th><th>PDF</th></tr></thead>
             <tbody>
               {list.map((c) => (
                 <tr key={c.id} className="bs-click" onClick={() => open(c)}>
                   <td className="b">{c.label}</td><td>{fmtDate(c.co_date)}</td><td>{c.title}</td>
+                  <td>{c.created_by || '—'}{c.updated_by && c.updated_by !== c.created_by ? <div className="bs-muted">edited by {c.updated_by}</div> : null}</td>
                   <td className="r b">{money(c.total)}</td>
                   <td><a href={fileHref(apiUrl, c.pdf_url)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>PDF</a></td>
                 </tr>
               ))}
             </tbody>
-            <tfoot><tr><td colSpan="3" className="b">Change Orders total</td><td className="r b">{money(total)}</td><td /></tr></tfoot>
+            <tfoot><tr><td colSpan="4" className="b">Change Orders total</td><td className="r b">{money(total)}</td><td /></tr></tfoot>
           </table>
         </div>
       )}
@@ -352,12 +353,12 @@ function ChangeOrders({ jobs, apiUrl, token }) {
       {loading ? <div className="bs-muted">Loading…</div> : shown.length === 0 ? <div className="bs-muted">No change orders yet.</div> : (
         <div className="bs-table-wrap">
           <table className="bs-table">
-            <thead><tr><th>Job</th><th>#</th><th>Date</th><th>Title</th><th className="r">Amount</th><th>By</th><th>PDF</th></tr></thead>
+            <thead><tr><th>Job</th><th>#</th><th>Date</th><th>Title</th><th className="r">Amount</th><th>Created by</th><th>PDF</th></tr></thead>
             <tbody>
               {shown.map((c) => (
                 <tr key={c.id} className="bs-click" onClick={() => open(c)}>
                   <td>{c.job_nickname || c.property_address}</td><td className="b">{c.label}</td><td>{fmtDate(c.co_date)}</td>
-                  <td>{c.title}</td><td className="r b">{money(c.total)}</td><td>{c.updated_by || c.created_by}</td>
+                  <td>{c.title}</td><td className="r b">{money(c.total)}</td><td>{c.created_by || '—'}</td>
                   <td><a href={fileHref(apiUrl, c.pdf_url)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>PDF</a></td>
                 </tr>
               ))}
