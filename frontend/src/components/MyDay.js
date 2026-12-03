@@ -24,6 +24,22 @@ function OrderCard({ wo, onView, onDone, busy }) {
   );
 }
 
+// Everyone board card: where a crew is. Only your own can be opened (DJ, Dec 3).
+function BoardCard({ wo, onOpen }) {
+  const done = wo.status === 'closed';
+  return (
+    <div className={`md-bcard ${wo.on_crew ? 'mine' : ''}`}>
+      <div className="md-top"><span>{wo.start_time ? timeLabel(wo.start_time) : 'Time not set'}</span>
+        <span className={done ? 'bs-pill bs-pill-ok' : 'bs-pill wo-pill-open'}>{done ? 'Done ✓' : 'In progress'}</span></div>
+      <div className="md-bjob"><strong>{wo.job_address || wo.job_nickname}</strong>
+        {wo.job_address && <a href={mapsLink(wo.job_address)} target="_blank" rel="noopener noreferrer">Directions</a>}</div>
+      <div className="md-bcrew">👷 {wo.crew.map((c) => c.name).join(', ')}{wo.temps ? ' + Temps' : ''}</div>
+      {wo.scope_line && <div className="md-bscope">{wo.scope_line}</div>}
+      {wo.on_crew && <button className="bs-btn bs-btn-primary md-bopen" onClick={() => onOpen(wo)}>Open</button>}
+    </div>
+  );
+}
+
 function MyDay({ apiUrl, token, currentUser, onLogTime, onAddReceipt, onOpenJob }) {
   const auth = useMemo(() => ({ Authorization: `Bearer ${token}` }), [token]);
   const [data, setData] = useState(null);
@@ -33,6 +49,9 @@ function MyDay({ apiUrl, token, currentUser, onLogTime, onAddReceipt, onOpenJob 
   const [past, setPast] = useState([]);
   const [pastQ, setPastQ] = useState('');
   const [pastAll, setPastAll] = useState(false);
+  const [mode, setMode] = useState('mine');          // 'mine' | 'everyone'
+  const [boardDay, setBoardDay] = useState('today'); // 'today' | 'tomorrow'
+  const [board, setBoard] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -43,6 +62,19 @@ function MyDay({ apiUrl, token, currentUser, onLogTime, onAddReceipt, onOpenJob 
     } catch (e) { setError(e.message); }
   }, [apiUrl, auth]);
   useEffect(() => { if (screen.kind === 'day') load(); }, [load, screen.kind]);
+
+  const loadBoard = useCallback(async () => {
+    if (!data) return;
+    setBoard(null);
+    try {
+      const date = boardDay === 'tomorrow' ? data.tomorrow : data.today;
+      const res = await fetch(`${apiUrl}/api/work-orders-board?date=${date}`, { headers: auth });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'Could not load everyone\'s work orders');
+      setBoard(d);
+    } catch (e) { setError(e.message); }
+  }, [apiUrl, auth, data, boardDay]);
+  useEffect(() => { if (screen.kind === 'day' && mode === 'everyone') loadBoard(); }, [loadBoard, screen.kind, mode]);
 
   const loadPast = useCallback(async () => {
     const p = new URLSearchParams({ days: pastAll ? '0' : '30' });
@@ -101,9 +133,37 @@ function MyDay({ apiUrl, token, currentUser, onLogTime, onAddReceipt, onOpenJob 
 
   const today = data ? data.orders : [];
   const tomorrow = data ? data.tomorrow_orders : [];
+  const toggle = (
+    <div className="md-seg" role="tablist">
+      <button role="tab" aria-selected={mode === 'mine'} className={mode === 'mine' ? 'on' : ''} onClick={() => setMode('mine')}>Mine</button>
+      <button role="tab" aria-selected={mode === 'everyone'} className={mode === 'everyone' ? 'on' : ''} onClick={() => setMode('everyone')}>Everyone</button>
+    </div>
+  );
+
+  if (mode === 'everyone') {
+    const n = board ? board.orders.length : 0;
+    return (
+      <div className="md">
+        {error && <div className="bs-alert bs-alert-error" role="alert">{error}</div>}
+        {toggle}
+        <div className="md-bhead">
+          <div className="md-days">
+            <button className={boardDay === 'today' ? 'on' : ''} onClick={() => setBoardDay('today')}>Today</button>
+            <button className={boardDay === 'tomorrow' ? 'on' : ''} onClick={() => setBoardDay('tomorrow')}>Tomorrow</button>
+          </div>
+          {board && <span className="bs-muted">{n} work order{n === 1 ? '' : 's'} · {board.people} {board.people === 1 ? 'person' : 'people'}</span>}
+        </div>
+        {!board ? <div className="bs-muted">Loading…</div> : n === 0 ? (
+          <div className="md-empty">No work orders {boardDay === 'tomorrow' ? 'tomorrow' : 'today'}.</div>
+        ) : board.orders.map((w) => <BoardCard key={w.id} wo={w} onOpen={view} />)}
+      </div>
+    );
+  }
+
   return (
     <div className="md">
       {error && <div className="bs-alert bs-alert-error" role="alert">{error}</div>}
+      {toggle}
       <div className="md-h">Today's work orders{data ? <span className="bs-muted"> · {dayLabel(data.today)}</span> : null}</div>
       {!data ? <div className="bs-muted">Loading…</div> : today.length === 0 ? (
         <div className="md-empty">No work orders today. You can still log time or add a receipt for any job.</div>

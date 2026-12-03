@@ -50,6 +50,23 @@
 .md-pastlink { justify-content: space-between; align-items: center; font-size: 15px; font-weight: 600; }
 .md-past { flex-direction: column; gap: 4px; }
 
+/* My Day: Mine | Everyone (DJ, Dec 3) */
+.md-seg { display: grid; grid-template-columns: 1fr 1fr; background: #e6e7ec; border-radius: 8px; padding: 3px; }
+.md-seg button { font: inherit; font-size: 15px; font-weight: 600; padding: 9px 0; min-height: 42px; border: 0; border-radius: 6px; background: none; color: #555; cursor: pointer; }
+.md-seg button.on { background: #fff; color: #1a1a2e; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.md-bhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.md-days { display: flex; gap: 6px; }
+.md-days button { font: inherit; font-size: 13px; padding: 6px 14px; min-height: 34px; border-radius: 16px; border: 1px solid #dcdde3; background: #fff; color: #1a1a2e; cursor: pointer; }
+.md-days button.on { background: #1a1a2e; border-color: #1a1a2e; color: #fff; font-weight: 600; }
+.md-bcard { background: #fff; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.08); padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; border-left: 4px solid #dcdde3; }
+.md-bcard.mine { border-left-color: #F26522; }
+.md-bjob { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.md-bjob strong { font-size: 15px; color: #1a1a2e; }
+.md-bjob a { font-size: 13px; color: #1d4f91; white-space: nowrap; }
+.md-bcrew { font-size: 13px; color: #1a1a2e; }
+.md-bscope { font-size: 13px; color: #555; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-bopen { margin-top: 4px; justify-content: center; }
+
 /* Change order editor layout */
 .co-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
 .co-fin { position: sticky; top: 10px; gap: 8px; font-size: 14px; }

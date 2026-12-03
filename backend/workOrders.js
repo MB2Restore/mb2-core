@@ -214,6 +214,27 @@ const registerWorkOrderRoutes = (app, { all, get, run, h, requireAuth, requireOf
     res.json({ today, tomorrow, orders: shaped.filter((w) => w.work_date === today), tomorrow_orders: shaped.filter((w) => w.work_date === tomorrow) });
   }));
 
+  // Everyone board ("who's where", DJ Dec 3): all work orders for one day, for any signed-in user.
+  // Only what's needed to see where people are: time, job address, crew names, first line of scope, status.
+  // No WO #, no access info, no full work order (only your own can be opened, via /api/work-orders/:id).
+  app.get('/api/work-orders-board', requireAuth, h(async (req, res) => {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? req.query.date : todayET();
+    const rows = await withCrew(all, await all(`${WO_SELECT} WHERE wo.work_date = $1
+      ORDER BY COALESCE(wo.start_time, '99'), wo.number`, [date]));
+    const people = new Set();
+    const orders = rows.map((w) => {
+      w.crew.forEach((c) => people.add(c.user_id));
+      return {
+        id: w.id, work_date: w.work_date, start_time: w.start_time, status: w.status,
+        job_address: w.job_address, job_nickname: w.job_nickname, job_type: w.job_type, temps: !!w.temps,
+        crew: w.crew.map((c) => ({ user_id: c.user_id, name: c.name })),
+        scope_line: (String(w.scope || '').split(/\n/).find((l) => l.trim()) || '').trim(),
+        on_crew: w.crew.some((c) => c.user_id === req.user.id),
+      };
+    });
+    res.json({ date, orders, people: people.size });
+  }));
+
   // Field: my past work orders (before today), newest first. ?days=30 (0 = all), ?q= job/address search.
   app.get('/api/my-work-orders/past', requireAuth, h(async (req, res) => {
     const today = todayET();
