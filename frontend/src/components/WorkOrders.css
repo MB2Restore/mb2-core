@@ -73,12 +73,15 @@
 .subtabs { display: flex; gap: 4px; border-bottom: 1px solid #dcdde3; margin-bottom: 16px; flex-wrap: wrap; }
 .subtab { font: inherit; font-size: 14px; padding: 10px 14px; min-height: 44px; border: 0; border-bottom: 3px solid transparent; background: none; color: #555; cursor: pointer; margin-bottom: -1px; }
 .subtab.on { border-bottom-color: #F26522; color: #1a1a2e; font-weight: 600; }
-.jd-tabs { overflow-x: auto; flex-wrap: nowrap; }
+/* Job Detail tabs stay pinned at the top while scrolling (DJ, Dec 3). .app-main is the scroll area. */
+.jd-tabs { overflow-x: auto; flex-wrap: nowrap; position: sticky; top: -20px; z-index: 20; background: #f5f5f5;
+  margin-top: -20px; padding-top: 20px; box-shadow: 0 6px 8px -8px rgba(0,0,0,.25); }
 .jd-tabs .subtab { white-space: nowrap; }
 
 @media (max-width: 768px) {
   /* Phone: Job Detail tabs become a grid of buttons so every tab is visible (DJ, Dec 1) */
-  .jd-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; border-bottom: 0; overflow: visible; }
+  .jd-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; border-bottom: 0; overflow: visible;
+    padding-bottom: 8px; }
   .jd-tabs .subtab { border: 1px solid #dcdde3; border-radius: 8px; margin: 0; padding: 8px 4px; min-height: 42px;
     white-space: normal; font-size: 13px; line-height: 1.2; background: #fff; text-align: center; }
   .jd-tabs .subtab.on { background: #1a1a2e; border-color: #1a1a2e; color: #fff; }
