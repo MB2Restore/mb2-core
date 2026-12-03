@@ -379,6 +379,9 @@ tfoot td{font-weight:700;border-top:1px solid #111;border-bottom:0}
                       : 'No mitigation found. '}
                     Repairs only · {preview.file.categories} categories · {preview.file.bids} bid item{preview.file.bids === 1 ? '' : 's'}
                   </div>
+                  {(preview.file.older_copies || []).map((o, i) => (
+                    <div key={i} className="tb-alert">This PDF also has an older copy of {o.estimate_name} dated {o.date} (total {money(o.total)}). It was ignored. Only the {o.kept_date} estimate is used.</div>
+                  ))}
                   {!preview.file.ties_out && <div className="tb-alert tb-alert-warn">The categories on this estimate don't add up to its totals. Check the PDF before approving.</div>}
                 </div>
 

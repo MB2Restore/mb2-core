@@ -213,6 +213,7 @@ const analyze = async (all, get, jobId, dataUrl) => {
       categories: parsed.lines.length, bids: parsed.bids.length, sales_tax: parsed.sales_tax,
       mitigation_excluded: parsed.mitigation_excluded, mitigation_estimates: parsed.mitigation_estimates,
       stripped_categories: parsed.stripped_categories, ties_out: parsed.ties_out,
+      older_copies: parsed.older_copies || [],
     },
     address_match: addressMatches(job.address, parsed.property),
     current: current && { version: current.version, kind: current.kind, budget_total: current.budget_total, pre_op_total: current.pre_op_total },

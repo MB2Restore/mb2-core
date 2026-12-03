@@ -8,6 +8,9 @@
 // - Bid items: line items written "<Trade> (Bid Item)". Budget = 100% of the bid.
 //   Everything else in a category = budgetPct (75%) of its pre-O&P total.
 // - Depreciation estimates use RCV. Sales tax is info only, never budgeted.
+// - Older copies: a supplement package can include the earlier version of the SAME estimate as an
+//   attachment (e.g. TROTMAN_REPAIRS dated 11/23 and again dated 8/17). Only the newest copy of each
+//   estimate name is used; older copies are ignored and reported (bug found Dec 3, 2026).
 
 const MITIGATION_CATEGORIES = new Set([
   'WATER EXTRACTION & REMEDIATION',
@@ -127,18 +130,53 @@ function coverInfo(lines) {
   return { client: val('Client'), property: val('Property'), estimateName: val('Estimate') };
 }
 
+// Estimate name + date from the Xactimate page footers ("TROTMAN_REPAIRS   11/23/2026   Page: 2").
+function footerInfo(lines, from, to) {
+  const counts = new Map();
+  for (const l of lines.slice(from, to)) {
+    const m = l.match(/^\s*(\S+)\s+(\d{1,2}\/\d{1,2}\/\d{4})\s+Page:\s*\d+/);
+    if (!m) continue;
+    const k = `${m[1]}|${m[2]}`;
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  let best = null, n = 0;
+  for (const [k, c] of counts) if (c > n) { best = k; n = c; }
+  if (!best) return { name: null, date: null };
+  const [name, date] = best.split('|');
+  return { name, date };
+}
+const dateKey = (d) => {
+  const m = String(d || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  return m ? Number(m[3]) * 10000 + Number(m[1]) * 100 + Number(m[2]) : 0;
+};
+
 // ---- 5. Put it together ----
 function buildFromLines(lines, { budgetPct = 0.75 } = {}) {
   const recaps = parseRecaps(lines);
   if (!recaps.length) throw new Error('No "Recap by Category" page found. Is this an Xactimate estimate?');
-  const repairs = [], mitigation = [];
+  let repairs = []; const mitigation = [];
   let prev = 0;
   for (const r of recaps) {
     if (r.hasOP) r.bids = parseBids(lines, prev, r.start, r.categories.map((c) => c.category), r.depreciation);
+    Object.assign(r, footerInfo(lines, prev, r.start + 80));
     prev = r.start;
     (r.hasOP ? repairs : mitigation).push(r);
   }
   if (!repairs.length) throw new Error('This file only contains a mitigation estimate (no overhead & profit). Budgets are for repairs only.');
+
+  // Same estimate name more than once = an older copy attached to the package. Keep the newest.
+  const olderCopies = [];
+  const keep = new Map();
+  for (const r of repairs) {
+    if (!r.name) { keep.set(Symbol('unnamed'), r); continue; }
+    const cur = keep.get(r.name);
+    if (!cur) { keep.set(r.name, r); continue; }
+    const newer = dateKey(r.date) > dateKey(cur.date) ? r : cur;
+    const older = newer === r ? cur : r;
+    keep.set(r.name, newer);
+    olderCopies.push({ estimate_name: older.name, date: older.date, total: round2(older.totals.Total || 0), kept_date: newer.date });
+  }
+  repairs = repairs.filter((r) => [...keep.values()].includes(r));
 
   // Merge every repair estimate in the file (normally just one).
   const byCat = new Map(); const bids = []; const stripped = [];
@@ -170,6 +208,7 @@ function buildFromLines(lines, { budgetPct = 0.75 } = {}) {
     mitigation_estimates: mitigation.length,
     stripped_categories: stripped.map((c) => c.category),
     ties_out: check.every(Boolean),
+    older_copies: olderCopies,
   };
 }
 
