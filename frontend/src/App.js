@@ -13,6 +13,7 @@ import ChangeOrders from './components/ChangeOrders';
 import WorkOrders from './components/WorkOrders';
 import MyDay from './components/MyDay';
 import Texting from './components/Texting';
+import TimeOffReport from './components/TimeOffReport';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
 
@@ -277,10 +278,10 @@ function App() {
 
         {hasFullAccess && view === 'timereceipts' && (
           <>
-            <SubTabs tabs={[['time', 'Time'], ['receipts', 'Receipts']]} value={timeSub} onChange={setTimeSub} />
-            {timeSub === 'time'
-              ? <TimeTracking key={timeKey} jobs={jobs} apiUrl={API_URL} currentUser={currentUser} token={token} initialJobId={timeJobId} />
-              : <Receipts jobs={jobs} apiUrl={API_URL} currentUser={currentUser} token={token} />}
+            <SubTabs tabs={[['time', 'Time'], ['receipts', 'Receipts'], ['timeoff', 'Time Off']]} value={timeSub} onChange={setTimeSub} />
+            {timeSub === 'time' && <TimeTracking key={timeKey} jobs={jobs} apiUrl={API_URL} currentUser={currentUser} token={token} initialJobId={timeJobId} />}
+            {timeSub === 'receipts' && <Receipts jobs={jobs} apiUrl={API_URL} currentUser={currentUser} token={token} />}
+            {timeSub === 'timeoff' && <TimeOffReport apiUrl={API_URL} token={token} />}
           </>
         )}
 

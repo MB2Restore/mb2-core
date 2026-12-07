@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { sumBuckets } from '../timeBuckets';
 import './WeeklyTimesheet.css';
 
 const CATEGORY_LABELS = {
@@ -188,7 +189,7 @@ function WeeklyTimesheet({ apiUrl, targetUser, canManage = false, jobs = [], ref
   const isLunch = (e) => e.job_id === 'category:lunch';
 
   const days = DAY_NAMES.map((name, i) => ({
-    name, date: addDays(weekStart, i), entries: [], totalMinutes: 0, lunchMinutes: 0
+    name, date: addDays(weekStart, i), entries: [], totalMinutes: 0, lunchMinutes: 0, unpaidMinutes: 0
   }));
 
   entries.forEach(e => {
@@ -199,13 +200,14 @@ function WeeklyTimesheet({ apiUrl, targetUser, canManage = false, jobs = [], ref
       days[idx].entries.push(e);
       days[idx].totalMinutes += (e.duration_minutes || 0);
       if (isLunch(e)) days[idx].lunchMinutes += (e.duration_minutes || 0);
+      if (e.job_id === 'category:unpaid') days[idx].unpaidMinutes += (e.duration_minutes || 0);
     }
   });
   days.forEach(day => day.entries.sort((a, b) => new Date(a.clock_in) - new Date(b.clock_in)));
 
-  const weekTotalMinutes = days.reduce((sum, d) => sum + d.totalMinutes, 0);
-  const weekLunchMinutes = days.reduce((sum, d) => sum + d.lunchMinutes, 0);
-  const weekPaidMinutes = weekTotalMinutes - weekLunchMinutes;
+  // Week totals by pay type (DJ, Dec 7): total hours, paid hours, PTO, holiday, unpaid, lunch.
+  const week = sumBuckets(days.flatMap((d) => d.entries));
+  const weekPaidMinutes = week.paid;
   const isCurrentWeek = startOfWeek(new Date()).getTime() === weekStart.getTime();
 
   const leadingNumber = (job) => {
@@ -354,7 +356,7 @@ function WeeklyTimesheet({ apiUrl, targetUser, canManage = false, jobs = [], ref
                 <span className="ts-day-date">{fmtMonthDay(day.date)}</span>
                 <span className="ts-day-total">
                   {day.totalMinutes > 0
-                    ? `${fmtHours(day.totalMinutes - day.lunchMinutes)} hrs${day.lunchMinutes > 0 ? ` (−${fmtHours(day.lunchMinutes)} lunch)` : ''}`
+                    ? `${fmtHours(day.totalMinutes - day.lunchMinutes - day.unpaidMinutes)} hrs${day.lunchMinutes > 0 ? ` (−${fmtHours(day.lunchMinutes)} lunch)` : ''}${day.unpaidMinutes > 0 ? ` (−${fmtHours(day.unpaidMinutes)} unpaid)` : ''}`
                     : '--'}
                 </span>
                 {canManage && addingDay !== day.date.getDay() && (
@@ -450,12 +452,16 @@ function WeeklyTimesheet({ apiUrl, targetUser, canManage = false, jobs = [], ref
 
           <div className="ts-week-total">
             <div className="ts-week-total-main">
-              <span>Week Total</span>
+              <span>Total Paid Hours</span>
               <span className="ts-week-total-hrs">{fmtHours(weekPaidMinutes)} hrs</span>
             </div>
             <div className="ts-week-total-sub">
-              <span>Total logged: {fmtHours(weekTotalMinutes)} hrs</span>
-              {weekLunchMinutes > 0 && <span>Lunch (unpaid): {fmtHours(weekLunchMinutes)} hrs</span>}
+              <span>Total hours: {fmtHours(week.total)} hrs</span>
+              {(week.pto > 0 || week.holiday > 0 || week.unpaid > 0) && <span>Worked: {fmtHours(week.worked)} hrs</span>}
+              {week.pto > 0 && <span>Paid Time Off: {fmtHours(week.pto)} hrs</span>}
+              {week.holiday > 0 && <span>Holiday: {fmtHours(week.holiday)} hrs</span>}
+              {week.unpaid > 0 && <span>Unpaid Time Off (not paid): {fmtHours(week.unpaid)} hrs</span>}
+              {week.lunch > 0 && <span>Lunch (not paid): {fmtHours(week.lunch)} hrs</span>}
             </div>
           </div>
         </div>

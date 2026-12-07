@@ -177,6 +177,16 @@ function esc(s) {
 // (handled inline above; nothing extra needed)
 
 
+// Pay buckets (DJ, Dec 7, 2026) — same rules as frontend/src/timeBuckets.js.
+// Total hours = all but lunch. Paid hours = worked + Paid Time Off + Holiday (Unpaid Time Off and lunch not paid).
+const BUCKET_OF = { 'category:pto': 'pto', 'category:holiday': 'holiday', 'category:unpaid': 'unpaid', 'category:lunch': 'lunch' };
+function sumBuckets(entries) {
+  const m = { worked: 0, pto: 0, holiday: 0, unpaid: 0, lunch: 0 };
+  entries.forEach((e) => { m[BUCKET_OF[e.job_id] || 'worked'] += e.duration_minutes || 0; });
+  return { ...m, total: m.worked + m.pto + m.holiday + m.unpaid, paid: m.worked + m.pto + m.holiday };
+}
+const h2 = (min) => (min / 60).toFixed(2);
+
 // ---------- field recap (one user's prior week time + receipts) ----------
 function buildFieldRecap(userName, timeEntries, receipts, weekParam) {
   const { start, end } = resolveWeek(weekParam);
@@ -189,21 +199,16 @@ function buildFieldRecap(userName, timeEntries, receipts, weekParam) {
     .filter(r => inWindow(r.date, start, end))
     .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 
-  let totalMin = 0, lunchMin = 0;
-  myTime.forEach(e => {
-    const m = e.duration_minutes || 0;
-    totalMin += m;
-    if (isLunch(e)) lunchMin += m;
-  });
-  const paidMin = totalMin - lunchMin;
+  const b = sumBuckets(myTime);
   const receiptTotal = myReceipts.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0);
 
   return {
     user: userName,
     window: { start: fmtMD(start), end: fmtMD(end) },
-    paidHours: (paidMin / 60).toFixed(2),
-    lunchHours: (lunchMin / 60).toFixed(2),
-    totalHours: (totalMin / 60).toFixed(2),
+    paidHours: h2(b.paid),
+    lunchHours: h2(b.lunch),
+    totalHours: h2(b.total),
+    ptoHours: h2(b.pto), holidayHours: h2(b.holiday), unpaidHours: h2(b.unpaid),
     timeCount: myTime.length,
     timeEntries: myTime.map(e => ({
       date: fmtMD(parseLocalDate(e.date)),
@@ -248,7 +253,7 @@ function fieldRecapHtml(r) {
       Hi ${esc(r.user)}, here's the time we have on record for you last week. <strong>Please make sure all of your hours are entered before Monday at 8:00 AM</strong> so payroll is accurate.
     </p>
     <p style="font-size:15px;font-weight:600;margin:12px 0">
-      Paid hours: ${r.paidHours} hrs${parseFloat(r.lunchHours) > 0 ? ` (excl. ${r.lunchHours} lunch)` : ''} &nbsp;|&nbsp;
+      Paid hours: ${r.paidHours} hrs${parseFloat(r.lunchHours) > 0 ? ` (excl. ${r.lunchHours} lunch)` : ''}${parseFloat(r.ptoHours) > 0 ? ` · incl. ${r.ptoHours} Paid Time Off` : ''}${parseFloat(r.holidayHours) > 0 ? ` · incl. ${r.holidayHours} Holiday` : ''}${parseFloat(r.unpaidHours) > 0 ? ` · ${r.unpaidHours} Unpaid Time Off (not paid)` : ''} &nbsp;|&nbsp;
       Receipts: ${r.receiptCount} (${fmtMoney(r.receiptTotal)})
     </p>
 
@@ -277,40 +282,37 @@ function fieldRecapHtml(r) {
 // person's PAID hours (lunch excluded) for the week. Returns rows + grand total.
 function buildHoursByEmployee(users, timeEntries, weekParam) {
   const { start, end } = resolveWeek(weekParam);
-  const isLunch = (e) => e.job_id === 'category:lunch';
-
-  // Tally minutes per technician_id (fall back to technician_name)
+  // Group entries per technician_id (fall back to technician_name)
   const byId = {};
   timeEntries.forEach(e => {
     if (!inWindow(e.date, start, end)) return;
     const key = e.technician_id || ('name:' + (e.technician_name || 'Unknown'));
-    if (!byId[key]) byId[key] = { totalMin: 0, lunchMin: 0, name: e.technician_name || '' };
-    const m = e.duration_minutes || 0;
-    byId[key].totalMin += m;
-    if (isLunch(e)) byId[key].lunchMin += m;
+    (byId[key] = byId[key] || []).push(e);
   });
 
-  // Build rows for every active user (so people with 0 hours still appear)
-  const rows = users.map(u => {
-    const t = byId[u.id] || { totalMin: 0, lunchMin: 0 };
-    const paid = t.totalMin - t.lunchMin;
-    return { name: u.name, paidHours: (paid / 60).toFixed(2), _paid: paid };
-  }).sort((a, b) => b._paid - a._paid);
-
-  const grandMin = rows.reduce((s, r) => s + r._paid, 0);
+  // Rows for every active user (so people with 0 hours still appear)
+  const rows = users.map(u => ({ name: u.name, b: sumBuckets(byId[u.id] || []) }))
+    .sort((a, b) => b.b.paid - a.b.paid);
+  const all = sumBuckets(Object.values(byId).flat().filter(e => users.some(u => u.id === e.technician_id)));
+  const shape = (b) => ({ totalHours: h2(b.total), paidHours: h2(b.paid), ptoHours: h2(b.pto), holidayHours: h2(b.holiday), unpaidHours: h2(b.unpaid) });
 
   return {
     window: { start: fmtMD(start), end: fmtMD(end) },
-    rows: rows.map(({ name, paidHours }) => ({ name, paidHours })),
-    grandTotal: (grandMin / 60).toFixed(2)
+    rows: rows.map(({ name, b }) => ({ name, ...shape(b) })),
+    totals: shape(all),
+    grandTotal: h2(all.paid)
   };
 }
 
 function hoursByEmployeeHtml(r) {
   const orange = '#F26522', dark = '#1a1a2e';
+  const td = 'padding:8px;border-bottom:1px solid #eee;text-align:right';
+  const dash = (v) => (parseFloat(v) > 0 ? v : '–');
   const rows = r.rows.map(x => `
     <tr><td style="padding:8px;border-bottom:1px solid #eee">${esc(x.name)}</td>
-        <td style="padding:8px;border-bottom:1px solid #eee;text-align:right">${x.paidHours}</td></tr>`).join('');
+        <td style="${td}">${x.totalHours}</td><td style="${td}">${dash(x.ptoHours)}</td><td style="${td}">${dash(x.holidayHours)}</td>
+        <td style="${td}">${dash(x.unpaidHours)}</td><td style="${td};font-weight:700">${x.paidHours}</td></tr>`).join('');
+  const t = r.totals || {};
   return `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="font-family:Arial,Helvetica,sans-serif;color:#222;max-width:600px;margin:0 auto;padding:16px">
     <div style="background:${dark};color:#fff;padding:16px 20px;border-bottom:3px solid ${orange};border-radius:8px 8px 0 0">
       <h2 style="margin:0;font-size:20px">Weekly Hours by Employee</h2>
@@ -318,14 +320,18 @@ function hoursByEmployeeHtml(r) {
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:16px">
       <thead><tr style="background:#f4f4f6;text-align:left">
-        <th style="padding:8px">Employee</th><th style="padding:8px;text-align:right">Paid Hours</th>
+        <th style="padding:8px">Employee</th><th style="padding:8px;text-align:right">Total Hours</th>
+        <th style="padding:8px;text-align:right">PTO</th><th style="padding:8px;text-align:right">Holiday</th>
+        <th style="padding:8px;text-align:right">Unpaid</th><th style="padding:8px;text-align:right">Paid Hours</th>
       </tr></thead>
-      <tbody>${rows || '<tr><td colspan="2" style="padding:8px;color:#999">No hours logged.</td></tr>'}</tbody>
+      <tbody>${rows || '<tr><td colspan="6" style="padding:8px;color:#999">No hours logged.</td></tr>'}</tbody>
       <tfoot><tr style="font-weight:700;background:#fafafa">
-        <td style="padding:8px">Total</td><td style="padding:8px;text-align:right">${r.grandTotal}</td>
+        <td style="padding:8px">Total</td><td style="padding:8px;text-align:right">${t.totalHours || ''}</td>
+        <td style="padding:8px;text-align:right">${dash(t.ptoHours)}</td><td style="padding:8px;text-align:right">${dash(t.holidayHours)}</td>
+        <td style="padding:8px;text-align:right">${dash(t.unpaidHours)}</td><td style="padding:8px;text-align:right">${r.grandTotal}</td>
       </tr></tfoot>
     </table>
-    <p style="font-size:12px;color:#888;margin-top:16px">Paid hours exclude lunch. From MB2 Core.</p>
+    <p style="font-size:12px;color:#888;margin-top:16px">Total hours exclude lunch. Paid hours = worked + Paid Time Off + Holiday (Unpaid Time Off is not paid). From MB2 Core.</p>
   </body></html>`;
 }
 

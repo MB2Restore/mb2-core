@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { sumBuckets } from '../timeBuckets';
 import './TimesheetExport.css';
 
 const CATEGORY_LABELS = {
@@ -131,45 +132,46 @@ function TimesheetExport({ apiUrl, token, currentUser }) {
       });
 
       // Build CSV
-      // Lunch is unpaid: rows still appear, but totals exclude lunch so payroll isn't inflated.
-      const isLunch = (e) => e.job_id === 'category:lunch';
+      // Totals split by pay type (DJ, Dec 7): total hours (lunch excluded), worked, Paid Time Off,
+      // Holiday, Unpaid Time Off, lunch, and TOTAL PAID HOURS = worked + PTO + holiday.
+      const totalRows = (who, b, upper) => {
+        const row = (min, label) => ['', '', '', '', '', (min / 60).toFixed(2), label, ''].map(csvCell).join(',');
+        const n = (t) => (upper ? `${who} ${t}`.toUpperCase() : `${who} ${t}`);
+        const out = [row(b.total, n('total hours (excl. lunch)'))];
+        const split = b.pto || b.holiday || b.unpaid;
+        if (split) out.push(row(b.worked, n('worked hours')));
+        if (b.pto) out.push(row(b.pto, n('paid time off')));
+        if (b.holiday) out.push(row(b.holiday, n('holiday')));
+        if (b.unpaid) out.push(row(b.unpaid, n('unpaid time off (not paid)')));
+        if (b.lunch) out.push(row(b.lunch, n('lunch (not paid)')));
+        out.push(row(b.paid, n('total paid hours')));
+        return out;
+      };
 
       const lines = [];
       // Columns: Employee, Day, Date, Time In, Time Out, Hours, Job / Category, Description
       lines.push(['Employee', 'Day', 'Date', 'Time In', 'Time Out', 'Hours', 'Job / Category', 'Description'].map(csvCell).join(','));
 
-      let grandPaidMinutes = 0;
-      let grandLunchMinutes = 0;
       let i = 0;
       while (i < rows.length) {
         const emp = nameOf(rows[i]);
-        let empPaidMinutes = 0;
-        let empLunchMinutes = 0;
+        const empRows = [];
         while (i < rows.length && nameOf(rows[i]) === emp) {
           const e = rows[i];
           const d = parseLocalDate(e.date);
           const dow = d ? DAY_NAMES[d.getDay()] : '';
           const mins = e.duration_minutes || 0;
           const hrs = (mins / 60).toFixed(2);
-          if (isLunch(e)) empLunchMinutes += mins; else empPaidMinutes += mins;
+          empRows.push(e);
           lines.push([emp, dow, e.date, fmtTime(e.clock_in), fmtTime(e.clock_out), hrs, labelFor(e), e.notes || ''].map(csvCell).join(','));
           i++;
         }
-        // Per-employee paid total (lunch excluded), plus a lunch line if any.
-        // Total rows: label in the Job column, hours figure in the Hours column.
-        lines.push(['', '', '', '', '', (empPaidMinutes / 60).toFixed(2), `${emp} paid total (excl. lunch)`, ''].map(csvCell).join(','));
-        if (empLunchMinutes > 0) {
-          lines.push(['', '', '', '', '', (empLunchMinutes / 60).toFixed(2), `${emp} lunch (unpaid)`, ''].map(csvCell).join(','));
-        }
+        // Per-employee totals: label in the Job column, hours figure in the Hours column.
+        lines.push(...totalRows(emp, sumBuckets(empRows)));
         lines.push(''); // blank spacer
-        grandPaidMinutes += empPaidMinutes;
-        grandLunchMinutes += empLunchMinutes;
       }
 
-      lines.push(['', '', '', '', '', (grandPaidMinutes / 60).toFixed(2), 'GRAND TOTAL PAID (excl. lunch)', ''].map(csvCell).join(','));
-      if (grandLunchMinutes > 0) {
-        lines.push(['', '', '', '', '', (grandLunchMinutes / 60).toFixed(2), 'Total lunch (unpaid)', ''].map(csvCell).join(','));
-      }
+      lines.push(...totalRows('All employees', sumBuckets(rows), true));
 
       if (rows.length === 0) {
         setNote('No time entries found for that selection. (Nothing to download.)');
